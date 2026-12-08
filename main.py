@@ -1,6 +1,7 @@
 import backend as b
 import psycopg2 as ps
 import datetime as dt
+import hashlib
 
 conn = ps.connect(
             host = 'localhost',
@@ -13,10 +14,6 @@ cur = conn.cursor()
 
 cur.execute("SELECT username FROM user_data")
 username_list = cur.fetchall()
-#print(username_list)
-# Printing this list you will see that the result is a list of single tuples. Each username shows up as a singlet, instead
-# of as a string. Which is why the code below has been corrected to have 'while (username,) not in username_list', instead
-# of 'while username not in username_list'
 
 print("Would you like to login? ('n' leads you to account creation) ")
 if b.Yes_no():
@@ -28,46 +25,44 @@ if b.Yes_no():
     # enter a username
     username = input('Enter a username: ')
     while (username,) not in username_list: 
+        
         print('This username does not exist. Would you like to create a new account? ')
         if b.Yes_no():
-            # take to username creation
-            username = input('Create your username: ')
-            while (username,) in username_list:
-                username = input('This username is already taken, please try again: ')
-            print("This username is available!")
-            different_passwords = True
-            while different_passwords:
-                password = input("Create a password: ")
-                password_check = input("Re-enter password: ")
-                different_passwords = (password != password_check)
-                if different_passwords:
-                    print("Passwords do not match! Password creation will restart!")
-            
-            # Now need to add entries to database
-            cur.execute("INSERT INTO user_data (username,password) VALUES (%s,%s)",(username, password)) # Update database with new user
-            print(f"Account created! You are now logged in as '{username}'!")
-            
+            b.create_account()
+            cur.execute("SELECT username FROM user_data")
+            username_list = cur.fetchall() 
         else:
             username = input("You selected 'n', please enter your username: " )
 
-    if (username,) in username_list: # This line is redundant I think
-        print('Username found!')
+    #if (username,) in username_list: # This line is redundant I think
+        #print('Username found!')
+
+    # Account is created, now they will log in, as the intention was to log in. Either that or they found
+    # their own username in the first place, and now we are logging in.
 
     cur.execute("""SELECT last_login_deny FROM user_data WHERE username = %s""", (username,))
     last_login_deny = cur.fetchone()[0] # Recall that fetchone() will return a tuple, I just need the first element.
     current_login = dt.datetime.today() # Fetches current day and time of login
-    delta = current_login - last_login_deny 
-    delta_in_seconds = delta.total_seconds()
+
+    # The if else statement here is very important because, if you log in for the first time, then
+    if last_login_deny is not None:
+        delta = current_login - last_login_deny
+        delta_in_seconds = delta.total_seconds()
+    else:
+        delta_in_seconds = 301
+
+    
     if delta_in_seconds < 300:
         print(f"The 5 minutes since your last denied login are still not over, please wait {int(300 - delta_in_seconds)}"
               ,f"\nseconds until trying to log into the account with username '{username}'")
     else:
-        # Big indent was done here.
+        # Can log in.
         password = input(f"Enter the password for the account with username '{username}': ")
         cur.execute("""SELECT password FROM user_data WHERE username = %s""",(username,))
-        the_password_tuple = cur.fetchone()
+        stored_password = cur.fetchone()[0]
+        
         password_attempts = 4
-        while password not in the_password_tuple and password_attempts > 0:
+        while stored_password not in b.hash_attempt_list(password) and password_attempts > 0:
             password = input(f"Wrong password. You have {password_attempts} more attempt(s) left, please try again: ")
             password_attempts -= 1
 
@@ -79,24 +74,8 @@ if b.Yes_no():
             print(f"You are now logged in as '{username}'!")
 
             
-else: # Not logging in, take to account creation:
-    username = input('Create your username: ')
-    while (username,) in username_list:
-        username = input('This username is already taken, please try again: ')
-    print("This username is available!")
-    different_passwords = True
-    while different_passwords:
-        password = input("Create a password: ")
-        password_check = input("Re-enter password: ")
-        different_passwords = (password != password_check)
-        if different_passwords:
-            print("Passwords do not match! Password creation will restart!")
-
-    # Now need to add entries to database
-    cur.execute("INSERT INTO user_data (username,password) VALUES (%s,%s)",(username, password)) # This is not working...
-    
-    print(f"Account created! You are now logged in as '{username}'!")
-
+else: 
+    b.create_account()
 
 conn.commit()
 cur.close()
